@@ -38,58 +38,93 @@ def main():
     print("="*50)
     print("Memantau sensor sapi dari Firebase...")
     print("Tekan Ctrl + C untuk berhenti.\n")
-    
-    # Deteksi interval dari argumen (Bawaan: 5 detik)
+
     INTERVAL_DETIK = 5
 
     try:
         while True:
-            # Ambil semua data root
             root_ref = db.reference()
             all_data = root_ref.get()
 
             if all_data and isinstance(all_data, dict):
                 for key, dev_data in all_data.items():
-                    # Hanya proses node yang punya awalan sapi
                     if str(key).startswith('sapi') and isinstance(dev_data, dict):
                         is_recording = dev_data.get('is_recording', False)
-                        
-                        if is_recording:
-                            # Mode Rekam ON!
-                            suhu = float(dev_data.get('suhu', 0))
-                            suhu_lingkungan = float(dev_data.get('suhu_lingkungan', 0))
-                            lembap = float(dev_data.get('lembap', 0))
-                            acc_x = float(dev_data.get('acc_x', 0))
-                            acc_y = float(dev_data.get('acc_y', 0))
-                            acc_z = float(dev_data.get('acc_z', 0))
-                            gyro_x = float(dev_data.get('gyro_x', 0))
-                            gyro_y = float(dev_data.get('gyro_y', 0))
-                            gyro_z = float(dev_data.get('gyro_z', 0))
 
-                            # Default label (harus dirubah/dinilai nanti setelah data kumpul)
-                            status_kesehatan = None
-                            status_aktivitas = None
+                        # Sensor wajib (ON 24 jam)
+                        suhu             = float(dev_data.get('suhu', 0))
+                        suhu_lingkungan  = float(dev_data.get('suhu_lingkungan', 0))
+                        lembap           = float(dev_data.get('lembap', 0))
+                        acc_x            = float(dev_data.get('acc_x', 0))
+                        acc_y            = float(dev_data.get('acc_y', 0))
+                        acc_z            = float(dev_data.get('acc_z', 0))
+                        gyro_x           = float(dev_data.get('gyro_x', 0))
+                        gyro_y           = float(dev_data.get('gyro_y', 0))
+                        gyro_z           = float(dev_data.get('gyro_z', 0))
 
-                            conn = get_mysql_connection()
-                            if conn:
-                                try:
-                                    cursor = conn.cursor()
-                                    sql = """INSERT INTO sensor_data 
-                                             (device, suhu, suhu_lingkungan, lembap, 
-                                              acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z, 
-                                              status_kesehatan, status_aktivitas, created_at, updated_at) 
+                        # Data GPS (opsional, bisa None jika belum ada di Firebase)
+                        latitude  = dev_data.get('latitude', None)
+                        longitude = dev_data.get('longitude', None)
+                        kmph      = dev_data.get('kmph', None)
+                        if latitude  is not None: latitude  = float(latitude)
+                        if longitude is not None: longitude = float(longitude)
+                        if kmph      is not None: kmph      = float(kmph)
+
+                        # Default label AI
+                        status_kesehatan = None
+                        status_aktivitas = None
+
+                        conn = get_mysql_connection()
+                        if conn:
+                            try:
+                                cursor = conn.cursor()
+
+                                # =======================================================
+                                # FUNGSI 1: TABEL DATA1 (ON 24 JAM UNTUK GRAFIK RIWAYAT)
+                                # =======================================================
+                                sql_data1 = """INSERT INTO data1
+                                               (suhu, suhu_lingkungan, acc_x, acc_y, acc_z, created_at, updated_at)
+                                               VALUES (%s, %s, %s, %s, %s, NOW(), NOW())"""
+                                val_data1 = (suhu, suhu_lingkungan, acc_x, acc_y, acc_z)
+                                cursor.execute(sql_data1, val_data1)
+
+                                # =======================================================
+                                # FUNGSI 2: TABEL SENSOR_DATA (ON JIKA SAKLAR RECORD DITEKAN)
+                                # =======================================================
+                                if is_recording:
+                                    sql = """INSERT INTO sensor_data
+                                             (device, suhu, suhu_lingkungan, lembap,
+                                              acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z,
+                                              status_kesehatan, status_aktivitas, created_at, updated_at)
                                              VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())"""
-                                    val = (key, suhu, suhu_lingkungan, lembap, 
-                                           acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z, 
+                                    val = (key, suhu, suhu_lingkungan, lembap,
+                                           acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z,
                                            status_kesehatan, status_aktivitas)
                                     cursor.execute(sql, val)
-                                    conn.commit()
-                                    print(f"[REKAM] {key} tersimpan ke MySQL. Suhu: {suhu}C, Gyro X: {gyro_x}")
-                                except Exception as e:
-                                    print(f"[X] Gagal insert MySQL: {e}")
-                                finally:
-                                    cursor.close()
-                                    conn.close()
+                                    print(f"[REKAM AI ON] {key}: Dataset lengkap tersimpan.")
+                                else:
+                                    print(f"[RIWAYAT SAJA] {key}: Hanya tersimpan ke Riwayat HP. Rekam AI Mati.")
+
+                                # =======================================================
+                                # FUNGSI 3: TABEL LOKASI_SAPI_1 (ON 24 JAM, dari Firebase)
+                                # =======================================================
+                                if latitude is not None and longitude is not None:
+                                    sql_lokasi = """INSERT INTO lokasi_sapi_1
+                                                    (device, latitude, longitude, kmph, created_at, updated_at)
+                                                    VALUES (%s, %s, %s, %s, NOW(), NOW())"""
+                                    val_lokasi = (key, latitude, longitude, kmph)
+                                    cursor.execute(sql_lokasi, val_lokasi)
+                                    print(f"[LOKASI OK] {key}: lat={latitude}, lon={longitude}, kmph={kmph}")
+                                else:
+                                    print(f"[LOKASI SKIP] {key}: Data GPS tidak ada di Firebase node '{key}'.")
+
+                                conn.commit()
+
+                            except Exception as e:
+                                print(f"[X] Gagal insert MySQL: {e}")
+                            finally:
+                                cursor.close()
+                                conn.close()
 
             time.sleep(INTERVAL_DETIK)
 
