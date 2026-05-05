@@ -79,19 +79,22 @@ def main():
                             try:
                                 cursor = conn.cursor()
 
-                                # =======================================================
-                                # FUNGSI 1: TABEL DATA1 (ON 24 JAM UNTUK GRAFIK RIWAYAT)
-                                # =======================================================
-                                sql_data1 = """INSERT INTO data1
-                                               (suhu, suhu_lingkungan, acc_x, acc_y, acc_z, created_at, updated_at)
-                                               VALUES (%s, %s, %s, %s, %s, NOW(), NOW())"""
-                                val_data1 = (suhu, suhu_lingkungan, acc_x, acc_y, acc_z)
-                                cursor.execute(sql_data1, val_data1)
+                                # Otomatis hapus data lebih lama dari 7 hari (dieksekusi sekali setiap loop)
+                                cursor.execute("DELETE FROM data1 WHERE created_at < NOW() - INTERVAL 7 DAY")
 
-                                # =======================================================
-                                # FUNGSI 2: TABEL SENSOR_DATA (ON JIKA SAKLAR RECORD DITEKAN)
-                                # =======================================================
                                 if is_recording:
+                                    # =======================================================
+                                    # FUNGSI 1: TABEL DATA1 (GRAFIK RIWAYAT HP)
+                                    # =======================================================
+                                    sql_data1 = """INSERT INTO data1
+                                                   (id_perangkat, suhu, suhu_lingkungan, acc_x, acc_y, acc_z, created_at, updated_at)
+                                                   VALUES (%s, %s, %s, %s, %s, %s, NOW(), NOW())"""
+                                    val_data1 = (key, suhu, suhu_lingkungan, acc_x, acc_y, acc_z)
+                                    cursor.execute(sql_data1, val_data1)
+
+                                    # =======================================================
+                                    # FUNGSI 2: TABEL SENSOR_DATA (DATASET LENGKAP)
+                                    # =======================================================
                                     sql = """INSERT INTO sensor_data
                                              (device, suhu, suhu_lingkungan, lembap,
                                               acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z,
@@ -101,9 +104,9 @@ def main():
                                            acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z,
                                            status_kesehatan, status_aktivitas)
                                     cursor.execute(sql, val)
-                                    print(f"[REKAM AI ON] {key}: Dataset lengkap tersimpan.")
+                                    print(f"[REKAM DATA ON] {key}: Tersimpan ke tabel data1 dan sensor_data.")
                                 else:
-                                    print(f"[RIWAYAT SAJA] {key}: Hanya tersimpan ke Riwayat HP. Rekam AI Mati.")
+                                    print(f"[REKAM DATA MATI] {key}: Tidak disimpan ke database lokal.")
 
                                 # =======================================================
                                 # FUNGSI 3: TABEL LOKASI_SAPI_1 (ON 24 JAM, dari Firebase)
